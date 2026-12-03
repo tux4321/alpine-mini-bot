@@ -149,6 +149,7 @@ async function startLinux() {
             bios: { url: "assets/seabios.bin" },
             vga_bios: { url: "assets/vgabios.bin" },
             cdrom: { buffer: isoBuffer },
+            network_relay_url: "wss://relay.widgetry.org/",
             autostart: true,
         });
 
