@@ -34,8 +34,13 @@ function showToast(msg) {
     }, 2000);
 }
 
+if (navigator.storage && navigator.storage.persist) {
+    navigator.storage.persist().catch(() => {});
+}
+
 const DB_NAME = "LinuxMiniAppCache";
 const STORE_NAME = "images";
+const CACHE_NAME = "alpine-iso-cache-v1";
 const IMAGE_URL = "assets/alpine.iso";
 const IMAGE_KEY = "alpine_v1";
 const STATE_KEY = "alpine_checkpoint_v1";
@@ -69,6 +74,17 @@ async function dbPut(key, value) {
 }
 
 async function loadImageWithProgress(url, onProgress) {
+    if ("caches" in window) {
+        try {
+            const cache = await caches.open(CACHE_NAME);
+            const cachedResp = await cache.match(url);
+            if (cachedResp) {
+                onProgress(100, "Загрузка образа из Cache API...");
+                return await cachedResp.arrayBuffer();
+            }
+        } catch (e) {}
+    }
+
     const cached = await dbGet(IMAGE_KEY);
     if (cached) {
         onProgress(100, "Загрузка образа из локального кэша...");
@@ -101,10 +117,17 @@ async function loadImageWithProgress(url, onProgress) {
     }
 
     onProgress(99, "Сохранение образа в память устройства...");
+
+    if ("caches" in window) {
+        try {
+            const cache = await caches.open(CACHE_NAME);
+            await cache.put(url, new Response(fullBuffer.buffer));
+        } catch (e) {}
+    }
     await dbPut(IMAGE_KEY, fullBuffer.buffer);
+
     return fullBuffer.buffer;
 }
-
 let emulator = null;
 
 async function startLinux() {
