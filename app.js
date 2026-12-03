@@ -139,7 +139,7 @@ async function startLinux() {
         statusEl.textContent = "Запуск виртуальной машины x86...";
         fillEl.style.width = "100%";
 
-        const isMobile = window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 768;
+        const isMobile = (tg && ["android", "ios"].includes(tg.platform)) || (!tg?.platform && window.matchMedia("(pointer: coarse)").matches);
 
         emulator = new V86({
             wasm_path: "assets/v86.wasm",
