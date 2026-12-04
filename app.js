@@ -143,7 +143,7 @@ async function startLinux() {
 
         emulator = new V86({
             wasm_path: "assets/v86.wasm",
-            memory_size: (isMobile ? 256 : 512) * 1024 * 1024,
+            memory_size: 512 * 1024 * 1024,
             vga_memory_size: 2 * 1024 * 1024,
             screen_container: document.getElementById("screen-container"),
             bios: { url: "assets/seabios.bin" },
