@@ -1,3 +1,12 @@
+window.onerror = function(msg) {
+    const st = document.getElementById("loader-status");
+    if (st) { st.style.color = "#f85149"; st.textContent = "Ошибка JS: " + msg; }
+};
+window.onunhandledrejection = function(e) {
+    const st = document.getElementById("loader-status");
+    if (st) { st.style.color = "#f85149"; st.textContent = "Ошибка Wasm/RAM: " + (e.reason?.message || e.reason); }
+};
+
 (function loadTgSdk() {
     const s = document.createElement("script");
     s.src = "https://" + ["telegram", "org"].join(".") + "/js/telegram-web-app.js";
@@ -36,8 +45,8 @@ function showToast(msg) {
 
 const DB_NAME = "LinuxMiniAppCache";
 const STORE_NAME = "images";
-const IMAGE_URL = "assets/alpine.iso";
-const IMAGE_KEY = "alpine_v1";
+const CACHE_NAME = "alpine-state-cache-v3";
+const IMAGE_URL = "assets/alpine_state.bin.zst";
 const STATE_KEY = "alpine_checkpoint_v1";
 
 function openDB() {
@@ -69,10 +78,15 @@ async function dbPut(key, value) {
 }
 
 async function loadImageWithProgress(url, onProgress) {
-    const cached = await dbGet(IMAGE_KEY);
-    if (cached) {
-        onProgress(100, "Загрузка образа из локального кэша...");
-        return cached;
+    if ("caches" in window) {
+        try {
+            const cache = await caches.open(CACHE_NAME);
+            const cachedResp = await cache.match(url);
+            if (cachedResp) {
+                onProgress(100, "Чтение образа из памяти телефона...");
+                return await cachedResp.arrayBuffer();
+            }
+        } catch (e) {}
     }
 
     onProgress(0, "Скачивание образа Alpine Linux...");
@@ -90,7 +104,7 @@ async function loadImageWithProgress(url, onProgress) {
         chunks.push(value);
         receivedLength += value.length;
         const percent = Math.min(99, Math.round((receivedLength / contentLength) * 100));
-        onProgress(percent, `Скачивание образа: ${percent}% (${(receivedLength / 1024 / 1024).toFixed(1)} МБ)`);
+        onProgress(percent, `Загрузка ОС: ${percent}% (${(receivedLength / 1024 / 1024).toFixed(1)} МБ)`);
     }
 
     const fullBuffer = new Uint8Array(receivedLength);
@@ -100,11 +114,16 @@ async function loadImageWithProgress(url, onProgress) {
         position += chunk.length;
     }
 
-    onProgress(99, "Сохранение образа в память устройства...");
-    await dbPut(IMAGE_KEY, fullBuffer.buffer);
+    onProgress(99, "Сохранение в кэш...");
+    if ("caches" in window) {
+        try {
+            const cache = await caches.open(CACHE_NAME);
+            await cache.put(url, new Response(fullBuffer.buffer));
+        } catch (e) {}
+    }
+
     return fullBuffer.buffer;
 }
-
 let emulator = null;
 
 async function startLinux() {
@@ -112,7 +131,7 @@ async function startLinux() {
     const fillEl = document.getElementById("progress-fill");
 
     try {
-        const isoBuffer = await loadImageWithProgress(IMAGE_URL, (percent, text) => {
+        const stateBuffer = await loadImageWithProgress(IMAGE_URL, (percent, text) => {
             fillEl.style.width = `${percent}%`;
             statusEl.textContent = text;
         });
@@ -120,20 +139,25 @@ async function startLinux() {
         statusEl.textContent = "Запуск виртуальной машины x86...";
         fillEl.style.width = "100%";
 
+        const isMobile = (tg && ["android", "ios"].includes(tg.platform)) || (!tg?.platform && window.matchMedia("(pointer: coarse)").matches);
+
         emulator = new V86({
             wasm_path: "assets/v86.wasm",
-            memory_size: 128 * 1024 * 1024,
+            memory_size: 512 * 1024 * 1024,
             vga_memory_size: 2 * 1024 * 1024,
             screen_container: document.getElementById("screen-container"),
             bios: { url: "assets/seabios.bin" },
             vga_bios: { url: "assets/vgabios.bin" },
-            cdrom: { buffer: isoBuffer },
+            initial_state: { buffer: stateBuffer },
+            network_relay_url: "wss://relay.widgetry.org/",
             autostart: true,
         });
 
         emulator.add_listener("emulator-ready", () => {
             document.getElementById("loader-screen").style.display = "none";
             fitScreenToDevice();
+            // Авто-нажатие Enter на экране ISOLINUX boot: через 2.5 сек
+            
         });
 
     } catch (err) {
@@ -248,6 +272,7 @@ btnAlt.addEventListener("click", () => {
 const SCANCODES = {
     "Escape": [0x01, 0x81],
     "Tab": [0x0F, 0x8F],
+    "Enter": [0x1C, 0x9C],
     "ArrowUp": [0xE0, 0x48, 0xE0, 0xC8],
     "ArrowDown": [0xE0, 0x50, 0xE0, 0xD0],
     "ArrowLeft": [0xE0, 0x4B, 0xE0, 0xCB],
